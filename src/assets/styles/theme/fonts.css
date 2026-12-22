@@ -5,11 +5,11 @@
   --font-FiraSans-NotoEmoji: 'Fira Sans', 'NotoEmoji', system-ui;
   --font-SystemUI-NotoEmoji: 'NotoEmoji', system-ui;
 
-  --font-MiSans-Twemoji: 'MiSans-VF', 'Twemoji', system-ui;
-  --font-SarasaUI-Twemoji: 'SarasaUiSC-Regular', 'Twemoji', system-ui;
-  --font-PingFang-Twemoji: 'PingFangSC-Regular', 'Twemoji', system-ui;
-  --font-FiraSans-Twemoji: 'Fira Sans', 'Twemoji', system-ui;
-  --font-SystemUI-Twemoji: 'Twemoji', system-ui;
+  --font-MiSans-Twemoji: 'MiSans-VF', var(--twemoji-family, 'Twemoji'), system-ui;
+  --font-SarasaUI-Twemoji: 'SarasaUiSC-Regular', var(--twemoji-family, 'Twemoji'), system-ui;
+  --font-PingFang-Twemoji: 'PingFangSC-Regular', var(--twemoji-family, 'Twemoji'), system-ui;
+  --font-FiraSans-Twemoji: 'Fira Sans', var(--twemoji-family, 'Twemoji'), system-ui;
+  --font-SystemUI-Twemoji: var(--twemoji-family, 'Twemoji'), system-ui;
 }
 
 @layer utilities {
@@ -23,5 +23,10 @@
   @font-face {
     font-family: 'Twemoji';
     src: url('/src/assets/fonts/TwemojiMozilla-flags.woff2') format('woff2');
+  }
+
+  @font-face {
+    font-family: 'TwemojiBitmap';
+    src: url('/src/assets/fonts/TwemojiMozilla-flags-sbix.woff2') format('woff2');
   }
 }

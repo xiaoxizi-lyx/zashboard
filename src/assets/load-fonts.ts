@@ -1,4 +1,12 @@
+import { IS_APPLE_DEVICE } from '@/constant'
+
 export const loadFonts = () => {
+  // Apple WebKit can carry a COLR flag's last paint color into adjacent text.
+  // Select the bitmap face before mounting, including iPads in desktop mode.
+  if (IS_APPLE_DEVICE && (navigator.vendor?.startsWith('Apple') || navigator.maxTouchPoints > 0)) {
+    document.documentElement.style.setProperty('--twemoji-family', 'TwemojiBitmap')
+  }
+
   if (__FONT__ === 'cdn') {
     const createLink = (href: string) => {
       const link = document.createElement('link')

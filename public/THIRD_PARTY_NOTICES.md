@@ -28,3 +28,11 @@ queried from the user's browser storage.
   https://creativecommons.org/licenses/by/4.0/
 
 IP geolocation data provided by DB-IP.com.
+
+## Twemoji flags
+
+The bundled flag subset comes from [Twemoji Mozilla](https://github.com/mozilla/twemoji-colr).
+The sbix variant uses the same artwork rasterized at 64 pixels per em.
+
+Flag graphics by Twitter, Inc. and other [Twemoji](https://github.com/twitter/twemoji)
+contributors, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
