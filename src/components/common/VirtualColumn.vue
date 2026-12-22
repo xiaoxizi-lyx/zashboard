@@ -23,9 +23,10 @@
 
 <script setup lang="ts">
 import { provideVirtualRowShift } from '@/composables/use-virtual-row-shift'
+import { keepRows } from '@/helper/virtual-range'
 import { createVirtualRowShift } from '@/helper/virtual-row-shift'
-import { useVirtualizer } from '@tanstack/vue-virtual'
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/vue-virtual'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from 'vue'
 
 const props = withDefaults(
   defineProps<{
@@ -52,6 +53,7 @@ const measureCardHeight = (element: Element, entry: ResizeObserverEntry | undefi
   return box ? Math.round(box.blockSize) : (element as HTMLElement).offsetHeight
 }
 
+const rangeExtractor = shallowRef(defaultRangeExtractor)
 const virtualizerOptions = computed(() => ({
   count: props.data.length,
   getScrollElement: () => props.scrollElement,
@@ -61,6 +63,7 @@ const virtualizerOptions = computed(() => ({
   measureElement: measureCardHeight,
   scrollMargin: props.scrollMargin,
   overscan: props.overscan,
+  rangeExtractor: rangeExtractor.value,
   gap: props.gap,
 }))
 
@@ -69,7 +72,20 @@ const rowVirtualizer = useVirtualizer(virtualizerOptions)
 
 const virtualRowShift = createVirtualRowShift(
   () => columnRef.value,
-  (row) => rowVirtualizer.value.measureElement(row),
+  (row) => {
+    // measureElement defers to ResizeObserver while scrolling. Commit the new
+    // geometry before releasing the animation, even at the scroll boundary.
+    rowVirtualizer.value.resizeItem(Number(row.dataset.index), row.offsetHeight)
+  },
+  (shrinking) => {
+    if (!shrinking) {
+      rangeExtractor.value = defaultRangeExtractor
+      return
+    }
+    // The shrinking scroll range can move the viewport past a still-moving card.
+    const rows = rowVirtualizer.value.getVirtualItems()
+    if (rows.length) rangeExtractor.value = keepRows(rows[0].index, rows[rows.length - 1].index)
+  },
 )
 provideVirtualRowShift(virtualRowShift)
 const virtualRows = computed(() => rowVirtualizer.value.getVirtualItems())
@@ -120,6 +136,11 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.virtual-column-shrinking {
+  overflow-y: clip;
+  overflow-anchor: none;
+}
+
 .virtual-row-shift-row {
   transform: translateY(var(--virtual-row-shift, 0px));
 }

@@ -5,7 +5,7 @@
   >
     <div
       class="w-full flex-1 text-sm"
-      :class="truncateProxyName && 'truncate'"
+      :class="truncateProxyName ? 'truncate' : 'wrap-anywhere'"
       @mouseenter="checkTruncation"
     >
       <ProxyIcon
@@ -13,15 +13,19 @@
         class="-mt-[2px] shrink-0 align-middle"
         :icon="node.icon"
         :fill="active ? 'fill-primary-content' : 'fill-base-content'"
-      /><span
-        v-if="active"
-        class="text-primary-content"
-        >{{ node.name }}</span
-      ><span
-        v-else
-        class="text-base-content"
-        >{{ node.name }}</span
-      >
+      /><span :class="active ? 'text-primary-content' : 'text-base-content'">
+        <template
+          v-for="(part, index) in nameParts"
+          :key="index"
+        >
+          <span
+            v-if="index % 2"
+            class="isolate inline-block"
+            >{{ part }}</span
+          >
+          <template v-else>{{ part }}</template>
+        </template>
+      </span>
     </div>
 
     <div class="flex h-4 w-full items-center justify-between">
@@ -67,6 +71,8 @@ const props = defineProps<{
 }>()
 
 const node = computed(() => proxyMap.value[props.name])
+// Odd runs are flag glyphs. Isolate their COLR paint from the following text in WebKit.
+const nameParts = computed(() => node.value.name.split(/(\p{Regional_Indicator}{2}\uFE0F?)/u))
 const isLatencyTesting = ref(false)
 const typeFormatter = (type: string) => {
   type = type.toLowerCase()

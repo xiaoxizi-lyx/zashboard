@@ -2,10 +2,11 @@
 import { handlerProxySelect } from '@/assembly/proxies'
 import { PROXY_CARD_SIZE } from '@/constant'
 import { useCollapseTransition } from '@/composables/use-collapse-transition'
-import { scrollNodeIntoViewKey } from '@/helper/proxies-scroll'
+import { preventIOSScrollReplay, scrollNodeIntoViewKey } from '@/helper/proxies-scroll'
 import { PROXIES_PARENT_CLASS } from '@/helper/utils'
-import { minProxyCardWidth, proxyCardSize } from '@/store/settings'
-import { useVirtualizer } from '@tanstack/vue-virtual'
+import { keepRows } from '@/helper/virtual-range'
+import { minProxyCardWidth, proxyCardSize, truncateProxyName } from '@/store/settings'
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/vue-virtual'
 import { useElementSize, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import ProxyNodeCard from './ProxyNodeCard.vue'
@@ -41,7 +42,26 @@ const measureRowHeight = (element: Element, entry: ResizeObserverEntry | undefin
 }
 
 const collapseTransitioning = useCollapseTransition()
-const overscan = computed(() => (collapseTransitioning?.value ? 0 : 3))
+// Deferring the extra rows is safe for fixed heights. Wrapped rows need to
+// contribute their real height before the group becomes visible.
+const overscan = computed(() => (collapseTransitioning?.value && truncateProxyName.value ? 0 : 3))
+const locating = ref<string>()
+const targetRow = computed(() => {
+  const index = locating.value ? props.renderProxies.indexOf(locating.value) : -1
+  return index < 0 ? -1 : Math.floor(index / columns.value)
+})
+const rangeExtractor = computed(() => {
+  const row = targetRow.value
+  if (row < 0) return defaultRangeExtractor
+  if (truncateProxyName.value) return keepRows(row, row)
+
+  // Measure one destination viewport. At the end of a provider, shift the
+  // window up so that the rows preceding the last card are measured too.
+  const height = scrollEl.value?.clientHeight ?? 0
+  const rows = Math.max(1, Math.ceil(height / (estimatedCardHeight.value + GAP)))
+  const start = Math.max(0, Math.min(row - Math.floor(rows / 2), rowCount.value - rows))
+  return keepRows(start - overscan.value, start + rows - 1 + overscan.value)
+})
 
 const rowVirtualizer = useVirtualizer(
   computed(() => ({
@@ -51,16 +71,14 @@ const rowVirtualizer = useVirtualizer(
     measureElement: measureRowHeight,
     scrollMargin: scrollMargin.value,
     overscan: overscan.value,
+    rangeExtractor: rangeExtractor.value,
   })),
 )
 
+preventIOSScrollReplay(rowVirtualizer.value)
+
 const virtualRows = computed(() => rowVirtualizer.value.getVirtualItems())
 const totalSize = computed(() => rowVirtualizer.value.getTotalSize())
-const topSpacer = computed(() => {
-  const first = virtualRows.value[0]
-
-  return first ? first.start - scrollMargin.value : 0
-})
 const bottomSpacer = computed(() => {
   const last = virtualRows.value[virtualRows.value.length - 1]
 
@@ -132,11 +150,12 @@ let releaseAbort: (() => void) | undefined
 const cancelCorrect = () => {
   if (correctFrame) cancelAnimationFrame(correctFrame)
   correctFrame = 0
+  locating.value = undefined
   releaseAbort?.()
   releaseAbort = undefined
 }
 
-const correctRow = (rowIndex: number) => {
+const correctRow = () => {
   const scroller = scrollEl.value
 
   if (!scroller) return
@@ -156,10 +175,12 @@ const correctRow = (rowIndex: number) => {
   const step = () => {
     correctFrame = 0
 
+    const rowIndex = targetRow.value
+    if (rowIndex < 0) return cancelCorrect()
     const state = checkRow(rowIndex)
 
     if (state === 'visible') {
-      if (++stable >= 2) {
+      if (!collapseTransitioning?.value && ++stable >= 2) {
         cancelCorrect()
         return
       }
@@ -176,28 +197,16 @@ const correctRow = (rowIndex: number) => {
     correctFrame = requestAnimationFrame(step)
   }
 
+  // Let Vue mount and measure the destination before scrolling to its DOM position.
   correctFrame = requestAnimationFrame(step)
 }
 
 const scrollNodeIntoView = (name: string) => {
   cancelCorrect()
-
-  const index = props.renderProxies.indexOf(name)
-
-  if (index < 0 || !scrollEl.value || !width.value) return
-
-  const rowIndex = Math.floor(index / columns.value)
-  const state = checkRow(rowIndex)
-
-  if (state === 'visible') return
-
-  if (state === 'off') {
-    centerRow(rowIndex)
-  } else {
-    rowVirtualizer.value.scrollToIndex(rowIndex, { align: 'center' })
-  }
-
-  correctRow(rowIndex)
+  if (!scrollEl.value || !width.value) return
+  locating.value = name
+  if (targetRow.value < 0) return cancelCorrect()
+  correctRow()
 }
 
 provide(scrollNodeIntoViewKey, scrollNodeIntoView)
@@ -221,13 +230,6 @@ watch(
   { immediate: true, flush: 'post' },
 )
 
-watch(
-  () => collapseTransitioning?.value,
-  (value, previous) => {
-    if (previous && !value) alignActiveRow()
-  },
-)
-
 defineExpose({ syncScrollMargin })
 
 useResizeObserver(scrollEl, syncScrollMargin)
@@ -245,17 +247,19 @@ onBeforeUnmount(cancelCorrect)
   <div class="min-w-0 pt-1">
     <div
       ref="rootRef"
-      class="min-w-0"
+      class="flow-root min-w-0"
     >
-      <div :style="{ height: `${topSpacer}px` }" />
       <div
-        v-for="row in virtualRows"
+        v-for="(row, position) in virtualRows"
         :key="row.key.toString()"
         :data-index="row.index"
         :ref="(el) => measureRow(el as Element | null)"
         class="grid min-w-0 gap-2"
         :class="row.index < rowCount - 1 && 'pb-2'"
-        :style="{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }"
+        :style="{
+          gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+          marginTop: `${row.start - (virtualRows[position - 1]?.end ?? scrollMargin)}px`,
+        }"
       >
         <ProxyNodeCard
           v-for="node in rowNodes(row.index)"

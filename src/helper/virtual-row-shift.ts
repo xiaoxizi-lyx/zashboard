@@ -26,12 +26,39 @@ const SHIFT_VAR = '--virtual-row-shift'
 export const createVirtualRowShift = (
   getColumn: () => HTMLElement | undefined,
   measureRow: (row: HTMLElement) => void,
+  retainRows: (shrinking: boolean) => void,
 ): VirtualRowShift => {
   const shifts = new Map<HTMLElement, RowShiftState>()
   const rowAnimations = new Map<HTMLElement, { offset: number; animation?: Animation }>()
   let observer: MutationObserver | undefined
   let observedColumn: HTMLElement | undefined
   let settling = false
+  let columnAnimation: Animation | undefined
+
+  // Transforms move the cards but cannot shrink scrollable overflow. Clip the
+  // old positions and animate the column's real extent alongside its cards.
+  // The scroll container then follows the taller column's limit on each frame.
+  const animateColumn = (column: HTMLElement, offset: number, timing: KeyframeAnimationOptions) => {
+    if (offset >= 0 && !columnAnimation) return
+
+    const from = getComputedStyle(column).height
+    const to = Math.max(0, parseFloat(column.style.height) + offset)
+    if (!columnAnimation) {
+      retainRows(true)
+      column.classList.add('virtual-column-shrinking')
+    }
+    columnAnimation?.cancel()
+    columnAnimation = column.animate({ height: [from, `${to}px`] }, timing)
+    columnAnimation.finished.catch(() => {})
+  }
+
+  const releaseColumn = () => {
+    if (!columnAnimation) return
+    columnAnimation.cancel()
+    columnAnimation = undefined
+    getColumn()?.classList.remove('virtual-column-shrinking')
+    retainRows(false)
+  }
 
   const clearRowStyle = (row: HTMLElement) => {
     rowAnimations.get(row)?.animation?.cancel()
@@ -67,6 +94,8 @@ export const createVirtualRowShift = (
         offset += state.offset
       }
     }
+
+    if (timing) animateColumn(column, offset, timing)
 
     for (const { row, offset, from } of changes) {
       clearRowStyle(row)
@@ -124,6 +153,7 @@ export const createVirtualRowShift = (
 
       shifts.clear()
       applyOffsets()
+      releaseColumn()
       stopObservingColumn()
       settling = false
 
@@ -174,6 +204,7 @@ export const createVirtualRowShift = (
     },
     destroy: () => {
       stopObservingColumn()
+      releaseColumn()
 
       for (const state of shifts.values()) {
         state.release()
